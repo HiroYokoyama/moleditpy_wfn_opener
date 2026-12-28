@@ -3,6 +3,7 @@
 [![MoleditPy](https://img.shields.io/badge/MoleditPy->=5.0.0-3577F7)](https://github.com/HiroYokoyama/python_molecular_editor)
 [![CI](https://github.com/HiroYokoyama/moleditpy_wfn_opener/actions/workflows/test.yml/badge.svg)](https://github.com/HiroYokoyama/moleditpy_wfn_opener/actions/workflows/test.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/HiroYokoyama/moleditpy_wfn_opener)](https://github.com/HiroYokoyama/moleditpy_wfn_opener/releases)
+[![GitHub Downloads](https://img.shields.io/github/downloads/HiroYokoyama/moleditpy_wfn_opener/total)](https://github.com/HiroYokoyama/moleditpy_wfn_opener/releases)
 [![Python](https://img.shields.io/badge/python->=3.9-blue)](https://www.python.org/)
 ![License](https://img.shields.io/badge/license-LGPL--3.0--or--later-blue)
 
