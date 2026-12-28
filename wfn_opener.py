@@ -16,7 +16,7 @@ import os
 import re
 
 PLUGIN_NAME = "WFN/WFX Opener"
-PLUGIN_VERSION = "0.1.0"
+PLUGIN_VERSION = "0.1.1"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Open AIM wavefunction files (.wfn, .wfx) via File > Open or drag-and-drop to "
@@ -24,7 +24,7 @@ PLUGIN_DESCRIPTION = (
     "with wavefunction analysis plugins (QTAIM, NCI, ESP, ELF, Fukui, IGMH)."
 )
 PLUGIN_CATEGORY = "Import"
-PLUGIN_TAGS = ["File", "DFT"]
+PLUGIN_TAGS = ["File", "DFT", "Wavefunction"]
 PLUGIN_DEPENDENCIES = []
 PLUGIN_OPTIONAL_DEPENDENCIES = []
 PLUGIN_SUPPORTED_MOLEDITPY_VERSION = ">=5.0.0, <6.0.0"
