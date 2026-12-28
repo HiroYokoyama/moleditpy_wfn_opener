@@ -1,0 +1,161 @@
+<Title>
+ HI, B3LYP/LANL2DZ
+</Title>
+<Keywords>
+ GTO
+</Keywords>
+<Number of Nuclei>
+ 2
+</Number of Nuclei>
+<Number of Occupied Molecular Orbitals>
+ 4
+</Number of Occupied Molecular Orbitals>
+<Number of Perturbations>
+ 0
+</Number of Perturbations>
+<Net Charge>
+ 0
+</Net Charge>
+<Number of Electrons>
+ 8
+</Number of Electrons>
+<Number of Alpha Electrons>
+ 4
+</Number of Alpha Electrons>
+<Number of Beta Electrons>
+ 4
+</Number of Beta Electrons>
+<Electronic Spin Multiplicity>
+ 1
+</Electronic Spin Multiplicity>
+<Number of Core Electrons>
+ 46
+</Number of Core Electrons>
+<Nuclear Names>
+ H1
+ I2
+</Nuclear Names>
+<Atomic Numbers>
+ 1
+ 53
+</Atomic Numbers>
+<Nuclear Charges>
+  1.000000000000e+00
+  7.000000000000e+00
+</Nuclear Charges>
+<Nuclear Cartesian Coordinates>
+  0.000000000000e+00  0.000000000000e+00  0.000000000000e+00
+  0.000000000000e+00  0.000000000000e+00  3.040569334425e+00
+</Nuclear Cartesian Coordinates>
+<Number of Primitives>
+ 16
+</Number of Primitives>
+<Primitive Centers>
+                   1                   1                   1                   1                   2
+                   2                   2                   2                   2                   2
+                   2                   2                   2                   2                   2
+                   2
+</Primitive Centers>
+<Primitive Types>
+                   1                   1                   1                   1                   1
+                   1                   1                   2                   2                   3
+                   3                   4                   4                   2                   3
+                   4
+</Primitive Types>
+<Primitive Exponents>
+  1.924060000000e+01  2.899200000000e+00  6.534000000000e-01  1.776000000000e-01  7.242000000000e-01
+  4.653000000000e-01  1.336000000000e-01  1.290000000000e+00  3.180000000000e-01  1.290000000000e+00
+  3.180000000000e-01  1.290000000000e+00  3.180000000000e-01  1.053000000000e-01  1.053000000000e-01
+  1.053000000000e-01
+</Primitive Exponents>
+<Additional Electron Density Function (EDF)>
+<Number of EDF Primitives>
+ 30
+</Number of EDF Primitives>
+<EDF Primitive Centers>
+                   2                   2                   2                   2                   2
+                   2                   2                   2                   2                   2
+                   2                   2                   2                   2                   2
+                   2                   2                   2                   2                   2
+                   2                   2                   2                   2                   2
+                   2                   2                   2                   2                   2
+</EDF Primitive Centers>
+<EDF Primitive Types>
+                   1                   1                   1                   1                   1
+                   1                   1                   1                   1                   1
+                   1                   1                   1                   1                   1
+                   1                   1                   1                   1                   1
+                   1                   1                   1                   1                   1
+                   1                   1                   1                   1                   1
+</EDF Primitive Types>
+<EDF Primitive Exponents>
+  4.459566346600e+07  2.277438917020e+07  1.163056588380e+07  5.939569301590e+06  3.033255977470e+06
+  1.549041918310e+06  7.910743051340e+05  4.039907176480e+05  2.063124777110e+05  1.053609318230e+05
+  5.380637214860e+04  2.747817083330e+04  1.403272218880e+04  7.166317336820e+03  3.659739249530e+03
+  1.868978269460e+03  9.544613792240e+02  4.874302389260e+02  2.489238883750e+02  1.271219905030e+02
+  6.491944415170e+01  3.315346316010e+01  1.693101556660e+01  8.646435720220e+00  4.415615257680e+00
+  2.254993703160e+00  1.151594127780e+00  5.881032099030e-01  3.003361836910e-01  1.533775393760e-01
+</EDF Primitive Exponents>
+<EDF Primitive Coefficients>
+  2.239780687688e+04  2.177397608709e+05 -1.542565284026e+05  2.156036191463e+05 -7.143626229363e+04
+  1.122099925087e+05 -5.357881709780e+03  5.996870177362e+04  2.692730357033e+04  2.355843453587e+04
+  3.881105763368e+04  2.236520661683e+04  2.742898507247e+04  2.495933779620e+04  1.740197276383e+04
+  1.123034710328e+04  1.908938841622e+03 -2.241816591592e+02  3.370060490179e+02  2.322193379393e+03
+ -5.049611137756e+02  9.337601623687e+01  2.595749795082e+02 -2.299639752802e+01  2.303081614204e+00
+  9.908526800330e+00  6.583741070700e-01  8.098272205340e-02 -1.165563207580e-03  1.071072973980e-04
+</EDF Primitive Coefficients>
+</Additional Electron Density Function (EDF)>
+<Molecular Orbital Occupation Numbers>
+  2.000000000000e+00
+  2.000000000000e+00
+  2.000000000000e+00
+  2.000000000000e+00
+</Molecular Orbital Occupation Numbers>
+<Molecular Orbital Energies>
+ -7.116057800013e-01
+ -4.193684585762e-01
+ -2.836917949806e-01
+ -2.836917949806e-01
+</Molecular Orbital Energies>
+<Molecular Orbital Spin Types>
+ Alpha and Beta
+ Alpha and Beta
+ Alpha and Beta
+ Alpha and Beta
+</Molecular Orbital Spin Types>
+<Molecular Orbital Primitive Coefficients>
+<MO Number>
+ 1
+</MO Number>
+  3.272862993008e-02  5.574821052948e-02  6.445436622510e-02  1.478434735676e-02
+ -6.119000074275e-01  5.143991277769e-01  9.057027031473e-02  2.899296169551e-17
+ -2.656044825348e-17  1.173558432326e-16 -1.075096719734e-16  4.255147941042e-02
+ -3.898140448219e-02  1.142727343651e-17  3.329550505789e-17 -1.678980734194e-03
+<MO Number>
+ 2
+</MO Number>
+ -6.153349963811e-02 -1.048128962248e-01 -1.211814466190e-01 -6.309055934294e-02
+ -2.517194046780e-01  2.116101334191e-01  5.254621819996e-02  1.564441605623e-16
+ -1.433184741460e-16 -6.296530165046e-17  5.768250425105e-17 -1.732662888155e-01
+  1.587292235435e-01  3.655325769279e-17  1.253221210106e-18  1.755338992282e-02
+<MO Number>
+ 3
+</MO Number>
+ -7.031214626246e-18 -1.197659767913e-17 -1.384697384203e-17  5.283915684350e-17
+  5.590590779239e-17 -4.699779352330e-17 -2.225002150549e-17 -2.122975350583e-01
+  1.944857429012e-01  9.056855299712e-02 -8.296983904356e-02  9.627167641377e-19
+ -8.819446962742e-19  4.040820559174e-02 -1.723860198683e-02  2.004795385580e-17
+<MO Number>
+ 4
+</MO Number>
+  5.655014753372e-18  9.632451883619e-18  1.113674457809e-17 -1.384343126704e-17
+  9.550553990352e-17 -8.028757285160e-17 -8.725195535961e-18 -9.056855299712e-02
+  8.296983904356e-02 -2.122975350583e-01  1.944857429012e-01  2.861106393342e-17
+ -2.621059176573e-17  1.723860198683e-02  4.040820559174e-02 -9.788353364570e-18
+</Molecular Orbital Primitive Coefficients>
+<Energy = T + Vne + Vee + Vnn>
+ -1.197637970080e+01
+</Energy = T + Vne + Vee + Vnn>
+<Virial Ratio (-V/T)>
+ 4.223737819778e+00
+</Virial Ratio (-V/T)>

@@ -1,0 +1,10 @@
+{
+  "source": "wfn_opener.py",
+  "title": "WFN/WFX Opener",
+  "assets": [
+    "wfn_opener.py",
+    "LICENSE",
+    "COPYING",
+    "LICENSING.md"
+  ]
+}
