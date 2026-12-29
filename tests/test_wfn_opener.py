@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import types
 
 import pytest
 
@@ -18,6 +19,8 @@ class _FakeContext:
         self.file_openers = {}
         self.drop_handlers = []
         self.entered_3d = False
+        self.main_window = types.SimpleNamespace(is_xyz_derived=False)
+        self.xyz_derived_on_entry = None
         self.current_mol = None
         self.camera_reset = False
         self.current_file = None
@@ -29,7 +32,12 @@ class _FakeContext:
     def register_drop_handler(self, callback, priority=0):
         self.drop_handlers.append((callback, priority))
 
+    def get_main_window(self):
+        return self.main_window
+
     def enter_3d_viewer_mode(self):
+        if self.main_window is not None:
+            self.xyz_derived_on_entry = self.main_window.is_xyz_derived
         self.entered_3d = True
 
     def reset_3d_camera(self):
@@ -236,3 +244,21 @@ def test_labels_and_charges_with_effective_core_potentials(label, charge, z):
 def test_rings_can_be_asked_for():
     bz = wfn_opener.read_geometry(os.path.join(SAMPLES, "benzene.wfn"))
     assert wfn_opener.build_rdkit_mol(bz).GetRingInfo().NumRings() == 1
+
+
+@pytest.mark.parametrize("name", ["benzene.wfn", "gaussian_hi_lanl2dz.wfx"])
+def test_molecule_is_marked_as_xyz_derived(name):
+    """Bonds from distances only: the host must not optimize or sanitize them."""
+    ctx = _FakeContext()
+    assert wfn_opener.open_wfn_file(ctx, os.path.join(SAMPLES, name)) is True
+    assert ctx.xyz_derived_on_entry is True
+    assert ctx.main_window.is_xyz_derived is True
+    assert ctx.current_mol.GetIntProp("_xyz_skip_checks") == 1
+
+
+def test_failed_open_keeps_the_mark(tmp_path):
+    ctx = _FakeContext()
+    bad = tmp_path / "bad.wfn"
+    bad.write_text("nothing\n", encoding="utf-8")
+    assert wfn_opener.open_wfn_file(ctx, str(bad)) is True
+    assert ctx.main_window.is_xyz_derived is False
