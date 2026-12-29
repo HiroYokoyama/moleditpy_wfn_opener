@@ -16,7 +16,7 @@ import os
 import re
 
 PLUGIN_NAME = "WFN/WFX Opener"
-PLUGIN_VERSION = "0.1.2"
+PLUGIN_VERSION = "0.1.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Open AIM wavefunction files (.wfn, .wfx) via File > Open or drag-and-drop to "
@@ -472,6 +472,8 @@ def build_rdkit_mol(atoms: list[tuple[int, float, float, float]]):
 
     mol = rw.GetMol()
     mol.AddConformer(conf, assignId=True)
+    # As MoleditPy marks an XYZ file whose bonds come from the distances alone
+    mol.SetIntProp("_xyz_skip_checks", 1)
     try:
         mol.UpdatePropertyCache(strict=False)
     except (RuntimeError, ValueError) as exc:
@@ -498,6 +500,11 @@ def open_wfn_file(context, file_path: str) -> bool:
         context.show_status_message(f"WFN/WFX Opener: failed to open ({exc})")
         return True
 
+    # The bond orders are unknown: MoleditPy then offers no 3D optimization and takes
+    # the properties from the atoms. Entering the 3D mode reads it, so it comes first.
+    main_window = context.get_main_window()
+    if main_window is not None:
+        main_window.is_xyz_derived = True
     context.enter_3d_viewer_mode()
     context.current_mol = mol
     context.reset_3d_camera()
