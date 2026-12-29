@@ -222,6 +222,29 @@ def _parse_float(token: str) -> float:
     return float(_NO_LETTER_EXP.sub("E", token.replace("D", "E").replace("d", "e")))
 
 
+def _split_columns(text: str) -> list[str]:
+    """The numbers of an atom line of a .wfn file.
+
+    From 100 bohr on, a coordinate fills its F12.8 column and touches the one before,
+    so the numbers are told apart by their decimals, as many as the last one has.
+    """
+    last = re.search(r"\.(\d+)\s*$", text)
+    if last:
+        numbers = re.findall(rf"[+-]?\d*\.\d{{{len(last.group(1))}}}", text)
+        if "".join(numbers) == "".join(text.split()):
+            return numbers
+    return _FLOAT_RE.findall(text)
+
+
+def _has_ecp(label: str, z: int, charge: int) -> bool:
+    """Whether *charge* is what an effective core potential leaves of element *z*.
+
+    Bi with 5 or Os with 8 electrons are no boron or oxygen with a longer label.
+    """
+    core = z - charge
+    return core == 78 or (label == _ELEMENTS[z] and core in (10, 28, 46, 60, 68))
+
+
 def _symbol_to_z(raw_symbol: str, charge: float | None = None) -> int:
     match = re.search(r"[A-Za-z]+", raw_symbol)
     word = match.group(0) if match else ""
@@ -246,6 +269,9 @@ def _symbol_to_z(raw_symbol: str, charge: float | None = None) -> int:
     if z_from_charge:
         if _SYMBOL_TO_Z.get(two) == z_from_charge:
             return z_from_charge
+        z_two = _SYMBOL_TO_Z.get(two, 0)
+        if z_two and _has_ecp(word, z_two, z_from_charge):
+            return z_two
         if _SYMBOL_TO_Z.get(one) == z_from_charge:
             return z_from_charge
 
@@ -291,10 +317,10 @@ def parse_wfn_geometry(text: str) -> list[tuple[int, float, float, float]]:
         else:
             coord_part = rest
             q = None
-        nums = _FLOAT_RE.findall(coord_part)
-        if len(nums) < 3:
+        nums = _split_columns(coord_part)
+        if len(nums) != 3:
             raise WfnGeometryError(
-                f"Missing nuclear coordinates in .wfn line: {line!r}"
+                f"Could not read three nuclear coordinates in .wfn line: {line!r}"
             )
         x = _parse_float(nums[0]) * BOHR_TO_ANGSTROM
         y = _parse_float(nums[1]) * BOHR_TO_ANGSTROM
@@ -450,6 +476,7 @@ def build_rdkit_mol(atoms: list[tuple[int, float, float, float]]):
         mol.UpdatePropertyCache(strict=False)
     except (RuntimeError, ValueError) as exc:
         _LOG.debug("WFN/WFX Opener: UpdatePropertyCache skipped: %s", exc)
+    Chem.FastFindRings(mol)  # RDKit raises an error if rings are asked for without it
     return mol
 
 

@@ -186,3 +186,53 @@ def test_no_implicit_hydrogens_and_ghost_atoms_kept_unbonded():
     assert mol_bq.GetNumAtoms() == 3
     assert mol_bq.GetNumBonds() == 1
     assert mol_bq.GetAtomWithIdx(2).GetDegree() == 0
+
+
+def _wfn(*atoms):
+    """A .wfn header with the columns Gaussian and ORCA write (3F12.8)."""
+    lines = [
+        f"  {s:<4}{i:4d}    (CENTRE{i:3d}) {x:12.8f}{y:12.8f}{z:12.8f}  CHARGE ={q:5.1f}"
+        for i, (s, x, y, z, q) in enumerate(atoms, 1)
+    ]
+    head = f"Title\nGAUSSIAN 1 MOL ORBITALS 1 PRIMITIVES {len(atoms)} NUCLEI\n"
+    return head + "\n".join(lines) + "\nCENTRE ASSIGNMENTS  1\n"
+
+
+@pytest.mark.parametrize(
+    "xyz",
+    [
+        (1.5, 100.5, 2.0),
+        (150.25, 100.5, 120.0),
+        (-10.5, -100.25, 999.125),
+        (0.0, -0.5, 100.0),
+        (1.0, 2.0, 3.0),
+    ],
+)
+def test_wfn_coordinates_that_touch(xyz):
+    ((z, *found),) = wfn_opener.parse_wfn_geometry(_wfn(("O", *xyz, 8.0)))
+    assert z == 8
+    assert found == pytest.approx([c * wfn_opener.BOHR_TO_ANGSTROM for c in xyz])
+
+
+def test_wfn_line_without_three_coordinates():
+    text = _wfn(("O", 1.0, 2.0, 3.0, 8.0)).replace("  2.00000000", " ***********")
+    with pytest.raises(wfn_opener.WfnGeometryError, match="three nuclear"):
+        wfn_opener.parse_wfn_geometry(text)
+
+
+@pytest.mark.parametrize(
+    ("label", "charge", "z"),
+    [
+        ("Bi", 5, 83), ("BI", 5, 83), ("Os", 8, 76), ("Os", 16, 76), ("Hg", 12, 80),
+        ("Pb", 4, 82), ("Br", 7, 35), ("Cs", 9, 55), ("Cl", 17, 17), ("CA1", 6, 6),
+        ("CD1", 6, 6), ("CR1", 6, 6), ("HG2", 1, 1), ("NE1", 7, 7), ("OS1", 8, 8),
+    ],
+)  # fmt: skip
+def test_labels_and_charges_with_effective_core_potentials(label, charge, z):
+    ((found, *_),) = wfn_opener.parse_wfn_geometry(_wfn((label, 0, 0, 0, charge)))
+    assert found == z
+
+
+def test_rings_can_be_asked_for():
+    bz = wfn_opener.read_geometry(os.path.join(SAMPLES, "benzene.wfn"))
+    assert wfn_opener.build_rdkit_mol(bz).GetRingInfo().NumRings() == 1
