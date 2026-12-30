@@ -11,8 +11,8 @@ Lightweight `.wfn` and `.wfx` file opener and drag-and-drop handler for [Moledit
 
 ## Features
 
-- Opens AIM wavefunction files (`.wfn`, `.wfx`) via **File ▸ Open** or **drag-and-drop** into MoleditPy.
-- Reads only the nuclear geometry (skipping MO coefficients and primitives for instant loading), builds covalent connectivity, and displays the 3D molecular structure.
+- Opens AIM wavefunction files (`.wfn`, `.wfx`) via **File ▸ Import ▸ Import .wfn/.wfx (WFN/WFX Opener)...** or **drag-and-drop** into MoleditPy.
+- Reads only the nuclear geometry and the charge of the molecule (skipping the MO coefficients for instant loading), builds covalent connectivity, and displays the 3D molecular structure.
 - Records the opened path via `context.set_current_file(path)` so wavefunction analysis plugins (**QTAIM**, **NCI**, **ESP**, **ELF**, **Fukui**, **IGMH**) automatically pick up the active `.wfn`/`.wfx` file when opened.
 
 ## License

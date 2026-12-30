@@ -1,8 +1,9 @@
 """Open AIM wavefunction files (.wfn, .wfx) in MoleditPy to display their 3D geometry.
 
-Parses only the nuclear symbols and 3D Cartesian coordinates (in bohr, converted to
-Angstrom), perceives covalent connectivity, shows the structure in the 3D viewer, and
-records the file as MoleditPy's current file via ``context.set_current_file(path)``.
+Reads the nuclear symbols, the 3D Cartesian coordinates (in bohr, converted to Angstrom)
+and the charge of the molecule, perceives covalent connectivity, shows the structure in
+the 3D viewer as a new document, and records the file as MoleditPy's current file via
+``context.set_current_file(path)``.
 
 Analysis plugins (QTAIM, NCI, ESP, ELF, Fukui, IGMH) can then read
 ``context.get_current_file()`` and automatically load the open wavefunction file.
@@ -10,6 +11,7 @@ Analysis plugins (QTAIM, NCI, ESP, ELF, Fukui, IGMH) can then read
 
 from __future__ import annotations
 
+import itertools
 import logging
 import math
 import os
@@ -19,8 +21,8 @@ PLUGIN_NAME = "WFN/WFX Opener"
 PLUGIN_VERSION = "0.1.3"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
-    "Open AIM wavefunction files (.wfn, .wfx) via File > Open or drag-and-drop to "
-    "display their 3D molecular geometry immediately and share the open file path "
+    "Open AIM wavefunction files (.wfn, .wfx) via File > Import or drag-and-drop "
+    "to display their 3D molecular geometry immediately and share the open file path "
     "with wavefunction analysis plugins (QTAIM, NCI, ESP, ELF, Fukui, IGMH)."
 )
 PLUGIN_CATEGORY = "Import"
@@ -197,11 +199,14 @@ _ELEMENT_NAMES = {
 }  # fmt: skip
 _GHOST_LABELS = frozenset({"BQ", "GH", "GHOST", "X"})
 
-_WFN_HEADER_RE = re.compile(r"(\d+)\s+NUCLEI", re.IGNORECASE)
+_WFN_HEADER_RE = re.compile(
+    r"(\d+)\s+MOL(?:ECULAR)?\s+ORBITALS?\s+(\d+)\s+PRIMITIVES?\s+(\d+)\s+NUCLEI",
+    re.IGNORECASE,
+)
 _FLOAT_RE = re.compile(r"[+-]?(?:\d+\.\d*|\.\d+|\d+)(?:[EeDd][+-]?\d+)?")
 _NO_LETTER_EXP = re.compile(r"(?<=\d)(?=[+-]\d)")
 _WFN_ATOM_LINE_RE = re.compile(
-    r"^\s*([A-Za-z][A-Za-z0-9_]*)\s*(?:\d+\s*)?\(\s*CENT(?:RE|ER)\s*\d+\s*\)\s*(.*)$",
+    r"^\s*([^\s(]+(?:\s+\d+)?)\s*\(\s*CENT(?:RE|ER)\s*(?:\d+|\*+)\s*\)\s*(.*)$",
     re.IGNORECASE,
 )
 _WFN_CHARGE_RE = re.compile(
@@ -212,6 +217,12 @@ _WFN_SECTION_STOP_RE = re.compile(
     r"^\s*(?:CENT(?:RE|ER)\s+ASSIGNMENTS|TYPE\s+ASSIGNMENTS|EXPONENTS|MO\s+\d)",
     re.IGNORECASE,
 )
+
+
+_WFN_OCCUPATION_RE = re.compile(r"OCC\.?\s*NO\.?\s*=\s*(\S+)", re.IGNORECASE)
+
+#: Numbers of electrons that effective core potentials usually replace.
+_ECP_CORES = (10, 18, 28, 36, 46, 54, 60, 68, 78)
 
 
 class WfnGeometryError(ValueError):
@@ -236,20 +247,11 @@ def _split_columns(text: str) -> list[str]:
     return _FLOAT_RE.findall(text)
 
 
-def _has_ecp(label: str, z: int, charge: int) -> bool:
-    """Whether *charge* is what an effective core potential leaves of element *z*.
-
-    Bi with 5 or Os with 8 electrons are no boron or oxygen with a longer label.
-    """
-    core = z - charge
-    return core == 78 or (label == _ELEMENTS[z] and core in (10, 28, 46, 60, 68))
-
-
 def _symbol_to_z(raw_symbol: str, charge: float | None = None) -> int:
+    """Atomic number for an atom label, read as the analysis plugins read it."""
     match = re.search(r"[A-Za-z]+", raw_symbol)
     word = match.group(0) if match else ""
-    upper = word.upper()
-    if upper in _GHOST_LABELS:
+    if word.upper() in _GHOST_LABELS:
         return 0
     if charge is not None and charge <= 0.0:
         return 0
@@ -258,47 +260,75 @@ def _symbol_to_z(raw_symbol: str, charge: float | None = None) -> int:
     if full is not None:
         return full
 
-    two = upper[:2]
-    one = upper[:1]
-    z_from_charge = 0
-    if charge is not None and charge >= 1.0:
-        z_cand = round(charge)
-        if 1 <= z_cand < len(_ELEMENTS) and abs(charge - z_cand) < 1e-3:
-            z_from_charge = z_cand
-
-    if z_from_charge:
-        if _SYMBOL_TO_Z.get(two) == z_from_charge:
-            return z_from_charge
-        z_two = _SYMBOL_TO_Z.get(two, 0)
-        if z_two and _has_ecp(word, z_two, z_from_charge):
-            return z_two
-        if _SYMBOL_TO_Z.get(one) == z_from_charge:
-            return z_from_charge
-
-    if two in _SYMBOL_TO_Z:
-        return _SYMBOL_TO_Z[two]
-    if one in _SYMBOL_TO_Z:
-        return _SYMBOL_TO_Z[one]
-    return z_from_charge
+    two, one = word[:2].capitalize(), word[:1].upper()
+    z_two = _SYMBOL_TO_Z.get(two.upper(), 0) if len(word) > 1 else 0
+    z_one = _SYMBOL_TO_Z.get(one, 0)
+    z_charge = 0
+    if charge is not None and abs(charge - round(charge)) < 1e-3:
+        z_charge = round(charge) if 1 <= round(charge) < len(_ELEMENTS) else 0
+    # "Cr" with charge 6 is chromium without 18 core electrons, "CR1" a carbon atom.
+    # No usual potential leaves a charge of 1, so "Hg" with it is hydrogen.
+    named = z_two and word == two and (z_charge != 1 or two == "He")
+    if z_charge and z_one == z_charge != z_two and not named:
+        return z_one
+    return z_two or z_one or z_charge
 
 
-def parse_wfn_geometry(text: str) -> list[tuple[int, float, float, float]]:
-    """Return list of ``(atomic_number, x_ang, y_ang, z_ang)`` from .wfn text."""
+def _ecp_element(label: str, charge: float | None) -> int:
+    """The element of a two-letter label if a usual core potential leaves *charge*."""
+    match = re.search(r"[A-Za-z]+", label)
+    word = match.group(0) if match else ""
+    z = _SYMBOL_TO_Z.get(word.upper(), 0) if len(word) == 2 else 0
+    return z if z and charge and z - charge in _ECP_CORES else 0
+
+
+def _steepest_exponents(text: str) -> dict[int, float]:
+    """The largest exponent on each nucleus of a .wfn file, by number from 1 on.
+
+    The 1s electrons need exponents above Z^2 (2 Z^2 in STO-3G already). A nucleus
+    without such a function has its core electrons in a potential.
+    """
+    centers: list[str] = []
+    exponents: list[float] = []
+    try:
+        for line in text.splitlines():
+            word = line.split(None, 1)[0].upper() if line.strip() else ""
+            if word in ("CENTRE", "CENTER"):
+                if exponents:  # the core density Gaussian adds
+                    break
+                body = line.rstrip()[20:]
+                # From 100 on, the numbers fill their I3 columns and touch.
+                centers += [body[k : k + 3] for k in range(0, len(body), 3)]
+            elif word == "EXPONENTS":
+                exponents += map(_parse_float, _FLOAT_RE.findall(line[9:]))
+        numbers = [int(c) for c in centers]
+    except ValueError:
+        return {}
+    if len(numbers) != len(exponents):
+        return {}
+    steepest: dict[int, float] = {}
+    for number, exponent in zip(numbers, exponents):
+        steepest[number] = max(exponent, steepest.get(number, 0.0))
+    return steepest
+
+
+def _wfn_nuclei(text: str) -> list[tuple[str, float | None, float, float, float]]:
+    """``(label, charge, x_ang, y_ang, z_ang)`` of each nucleus of a .wfn file."""
     lines = text.splitlines()
-    n_nuclei = None
+    n_nuclei = 0
     start_idx = 0
     for idx, line in enumerate(lines[:50]):
         m = _WFN_HEADER_RE.search(line)
         if m:
-            n_nuclei = int(m.group(1))
+            n_nuclei = int(m.group(3))
             start_idx = idx + 1
             break
-    if not n_nuclei or n_nuclei <= 0:
+    if n_nuclei <= 0:
         raise WfnGeometryError("Could not find NUCLEI count in .wfn header.")
 
-    atoms: list[tuple[int, float, float, float]] = []
+    nuclei: list[tuple[str, float | None, float, float, float]] = []
     for line in lines[start_idx:]:
-        if len(atoms) >= n_nuclei:
+        if len(nuclei) >= n_nuclei:
             break
         if not line.strip():
             continue
@@ -309,33 +339,122 @@ def parse_wfn_geometry(text: str) -> list[tuple[int, float, float, float]]:
             raise WfnGeometryError(
                 f"Could not parse nuclear line in .wfn file: {line!r}"
             )
-        sym, rest = m.groups()
+        label, rest = m.groups()
         charge_m = _WFN_CHARGE_RE.search(rest)
+        q = None
         if charge_m:
-            coord_part = rest[: charge_m.start()]
+            nums = _split_columns(rest[: charge_m.start()])
             q = _parse_float(charge_m.group(1))
         else:
-            coord_part = rest
-            q = None
-        nums = _split_columns(coord_part)
+            # Some programs write the charge as a bare fourth number.
+            nums = _split_columns(rest)
+            place, _, last = rest.rstrip().rpartition(" ")
+            if len(nums) != 3 and _FLOAT_RE.fullmatch(last):
+                nums = _split_columns(place)
+                q = _parse_float(last)
         if len(nums) != 3:
             raise WfnGeometryError(
                 f"Could not read three nuclear coordinates in .wfn line: {line!r}"
             )
-        x = _parse_float(nums[0]) * BOHR_TO_ANGSTROM
-        y = _parse_float(nums[1]) * BOHR_TO_ANGSTROM
-        z = _parse_float(nums[2]) * BOHR_TO_ANGSTROM
+        x, y, z = (_parse_float(num) * BOHR_TO_ANGSTROM for num in nums)
         if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(z)):
             raise WfnGeometryError("Non-finite atomic coordinates in .wfn file.")
-        atomic_num = _symbol_to_z(sym, q)
-        if 0 <= atomic_num < len(_ELEMENTS):
-            atoms.append((atomic_num, x, y, z))
+        nuclei.append((label, q, x, y, z))
 
-    if len(atoms) != n_nuclei:
+    if len(nuclei) != n_nuclei:
         raise WfnGeometryError(
-            f"Expected {n_nuclei} nuclei in .wfn file, found {len(atoms)}."
+            f"Expected {n_nuclei} nuclei in .wfn file, found {len(nuclei)}."
         )
-    return atoms
+    return nuclei
+
+
+def _wfn_elements(text: str, nuclei) -> list[int]:
+    """The atomic numbers of the *nuclei* of a .wfn file.
+
+    GAMESS writes labels in capitals: CR with charge 6 may be a carbon atom or chromium
+    without 18 electrons, BI with 5 boron or bismuth. The basis functions tell.
+    """
+    numbers = [_symbol_to_z(label, q) for label, q, *_ in nuclei]
+    heavy = [_ecp_element(label, q) for label, q, *_ in nuclei]
+    if any(two and two != one for two, one in zip(heavy, numbers)):
+        steepest = _steepest_exponents(text)
+        for k, (label, q, *_) in enumerate(nuclei):
+            if not heavy[k] or heavy[k] == numbers[k]:
+                continue
+            # Without basis functions only a core of 78 electrons is clear enough.
+            if steepest[k + 1] < q * q if k + 1 in steepest else heavy[k] - q == 78:
+                numbers[k] = heavy[k]
+    return numbers
+
+
+def parse_wfn_geometry(text: str) -> list[tuple[int, float, float, float]]:
+    """Return list of ``(atomic_number, x_ang, y_ang, z_ang)`` from .wfn text."""
+    nuclei = _wfn_nuclei(text)
+    return [
+        (number, x, y, z)
+        for number, (_, _, x, y, z) in zip(_wfn_elements(text, nuclei), nuclei)
+    ]
+
+
+def _whole_charge(charge: float) -> int | None:
+    """*charge* as an integer, or None if it is none, or that of missing electrons."""
+    whole = round(charge) if math.isfinite(charge) else 0
+    return whole if abs(charge - whole) < 0.01 and abs(whole) < 10 else None
+
+
+def _wfn_charge(text: str, orbital_lines) -> int | None:
+    """The charge of the molecule from the occupations in *orbital_lines*, or None.
+
+    None if the file is incomplete, or if core electrons are missing although the
+    nuclei have their full charge.
+    """
+    header = _WFN_HEADER_RE.search(text)
+    nuclei = _wfn_nuclei(text)
+    if header is None or any(q is None for _, q, *_ in nuclei):
+        return None
+    electrons = 0.0
+    orbitals = 0
+    ended = False
+    try:
+        for line in orbital_lines:
+            m = _WFN_OCCUPATION_RE.search(line) if "=" in line else None
+            if m:
+                electrons += _parse_float(m.group(1))
+                orbitals += 1
+            elif line.lstrip()[:3].upper() == "END":
+                ended = True
+                break
+    except ValueError:
+        return None
+    if not ended or orbitals != int(header.group(1)):
+        return None
+    charge = _whole_charge(sum(q for _, q, *_ in nuclei) - electrons)
+    if charge is not None and charge >= 2:
+        steepest = _steepest_exponents(text)
+        numbers = _wfn_elements(text, nuclei)
+        for k, (_, q, *_) in enumerate(nuclei, 1):
+            if q == numbers[k - 1] >= 3 and steepest.get(k, 0.0) < q * q:
+                return None
+    return charge
+
+
+def _wfx_charge(text: str) -> int | None:
+    """The charge of the molecule in a .wfx file, or None."""
+
+    def total(tag: str) -> float | None:
+        words = (_wfx_section(text, tag) or "").split()
+        try:
+            return sum(map(_parse_float, words)) if words else None
+        except ValueError:
+            return None
+
+    charge = total("Net Charge")
+    if charge is None:
+        nuclear, electrons = total("Nuclear Charges"), total("Number of Electrons")
+        if nuclear is None or electrons is None:
+            return None
+        charge = nuclear - electrons
+    return _whole_charge(charge)
 
 
 def _wfx_section(text: str, tag: str) -> str | None:
@@ -394,7 +513,9 @@ def parse_wfx_geometry(text: str) -> list[tuple[int, float, float, float]]:
 
     atoms: list[tuple[int, float, float, float]] = []
     for i in range(n_atoms):
-        z_num = atomic_nums[i]
+        # The format gives a ghost atom the number 0, but some files name its element.
+        ghost = charges is not None and charges[i] <= 0.0
+        z_num = 0 if ghost else atomic_nums[i]
         x = _parse_float(coord_tokens[3 * i]) * BOHR_TO_ANGSTROM
         y = _parse_float(coord_tokens[3 * i + 1]) * BOHR_TO_ANGSTROM
         z = _parse_float(coord_tokens[3 * i + 2]) * BOHR_TO_ANGSTROM
@@ -409,24 +530,41 @@ def parse_wfx_geometry(text: str) -> list[tuple[int, float, float, float]]:
     return atoms
 
 
-def read_geometry(file_path: str) -> list[tuple[int, float, float, float]]:
-    """Read nuclear geometry from a .wfn or .wfx file (only the header/geometry)."""
+def read_file(
+    file_path: str,
+) -> tuple[list[tuple[int, float, float, float]], int | None]:
+    """Nuclear geometry and charge of the molecule (None if unknown) of a file."""
     ext = os.path.splitext(file_path)[1].lower()
     if ext not in EXTENSIONS:
         raise WfnGeometryError(f"Unsupported extension: {ext}")
     with open(file_path, "r", encoding="utf-8", errors="replace") as fh:
-        # Geometry lives near the top of .wfn/.wfx; reading up to 4 MB avoids
-        # scanning huge MO coefficient tables while covering large systems.
-        head = fh.read(4 * 1024 * 1024)
         if ext == ".wfx":
+            # The geometry lives near the top; reading up to 4 MB avoids scanning huge
+            # MO coefficient tables while covering large systems.
+            head = fh.read(4 * 1024 * 1024)
             low_head = head.lower()
             has_coords = "</nuclear cartesian coordinates>" in low_head
             has_ids = "</atomic numbers>" in low_head or "</nuclear names>" in low_head
-            if not (has_coords and has_ids):
+            has_charge = "</net charge>" in low_head
+            if not (has_coords and has_ids and has_charge):
                 head += fh.read()
-    if ext == ".wfx":
-        return parse_wfx_geometry(head)
-    return parse_wfn_geometry(head)
+            return parse_wfx_geometry(head), _wfx_charge(head)
+        # Of the orbitals, only the occupations are read, line by line.
+        lines = []
+        first = []
+        for line in fh:
+            if _WFN_OCCUPATION_RE.search(line):
+                first = [line]
+                break
+            lines.append(line)
+        head = "".join(lines)
+        atoms = parse_wfn_geometry(head)
+        return atoms, _wfn_charge(head, itertools.chain(first, fh))
+
+
+def read_geometry(file_path: str) -> list[tuple[int, float, float, float]]:
+    """Read nuclear geometry from a .wfn or .wfx file."""
+    return read_file(file_path)[0]
 
 
 def build_rdkit_mol(atoms: list[tuple[int, float, float, float]]):
@@ -482,45 +620,97 @@ def build_rdkit_mol(atoms: list[tuple[int, float, float, float]]):
     return mol
 
 
+def _report_failure(context, message: str) -> None:
+    """Say in a message box why nothing was opened, as MoleditPy's own loaders do."""
+    context.show_status_message(f"WFN/WFX Opener: {message}")
+    host = context.get_main_window()
+    if host is not None and not os.environ.get("MOLEDITPY_HEADLESS"):
+        host.warning_message_box(PLUGIN_NAME, message)
+
+
 def open_wfn_file(context, file_path: str) -> bool:
-    """Open *file_path* in MoleditPy's 3D viewer and set it as the current file."""
+    """Open *file_path* as a new document; False if it was not opened.
+
+    The document that is open stays as it is if the file cannot be read, or if the
+    user cancels the question about unsaved changes.
+    """
     if not file_path or os.path.splitext(file_path)[1].lower() not in EXTENSIONS:
         return False
     abs_path = os.path.abspath(file_path)
+    name = os.path.basename(abs_path)
     if not os.path.isfile(abs_path):
-        context.show_status_message(
-            f"WFN/WFX Opener: file not found: {os.path.basename(file_path)}"
-        )
-        return True
+        _report_failure(context, f"File not found: {name}")
+        return False
     try:
-        atoms = read_geometry(abs_path)
+        atoms, charge = read_file(abs_path)
         mol = build_rdkit_mol(atoms)
     except (WfnGeometryError, OSError, RuntimeError, ValueError) as exc:
         _LOG.warning("WFN/WFX Opener: failed to read %s: %s", abs_path, exc)
-        context.show_status_message(f"WFN/WFX Opener: failed to open ({exc})")
-        return True
+        _report_failure(context, f"Could not open {name}: {exc}")
+        return False
+    if charge is not None:
+        mol.SetIntProp("_xyz_charge", charge)  # for MoleditPy's XYZ export
 
-    # The bond orders are unknown: MoleditPy then offers no 3D optimization and takes
-    # the properties from the atoms. Entering the 3D mode reads it, so it comes first.
-    main_window = context.get_main_window()
-    if main_window is not None:
-        main_window.is_xyz_derived = True
+    # From here on as MoleditPy's own loaders for 3D files (load_xyz_for_3d_viewing)
+    host = context.get_main_window()
+    if host is not None:
+        if not host.state_manager.check_unsaved_changes():
+            context.show_status_message("Open cancelled.")
+            return False
+        host.edit_actions_manager.clear_all(skip_check=True)
+        host.set_atom_id_to_rdkit_idx_map({})
+        # The bond orders are unknown: MoleditPy then offers no 3D optimization and
+        # takes the properties from the atoms. Entering the 3D mode reads it.
+        host.is_xyz_derived = True
     context.enter_3d_viewer_mode()
     context.current_mol = mol
     context.reset_3d_camera()
+    if host is not None:
+        host.view_3d_manager.update_atom_id_menu_text()
+        host.view_3d_manager.update_atom_id_menu_state()
+        # The molecule of the file is the state that Undo returns to.
+        host.edit_actions_manager.reset_history()
+        host.set_has_unsaved_changes(False)
     context.set_current_file(abs_path)
-    context.show_status_message(
-        f"Opened {os.path.basename(abs_path)} ({len(atoms)} atoms)"
-    )
+    context.show_status_message(f"Opened {name} ({len(atoms)} atoms)")
     return True
+
+
+def _keep_current_file(context, file_path: str, previous) -> None:
+    """Undo that MoleditPy before 5.2 names a file that was not opened.
+
+    It ignores the answer of a file opener and makes *file_path* the current file as
+    soon as the opener returns.
+    """
+    if hasattr(context, "moleditpy_version"):  # 5.2.0 and later
+        return
+    from PySide6.QtCore import QTimer
+
+    def restore() -> None:
+        if context.get_current_file() == file_path:
+            context.set_current_file(previous)
+
+    QTimer.singleShot(0, restore)
 
 
 def initialize(context) -> None:
     """Register .wfn and .wfx file openers and drag-and-drop handler."""
 
     def handle_open(file_path: str) -> bool:
-        return open_wfn_file(context, file_path)
+        """False: not opened, the current file stays."""
+        previous = context.get_current_file()
+        if open_wfn_file(context, file_path):
+            return True
+        _keep_current_file(context, file_path, previous)
+        return False
+
+    def handle_drop(file_path: str) -> bool:
+        """False: not a file for this plugin, MoleditPy tries the next handler."""
+        if os.path.splitext(file_path)[1].lower() not in EXTENSIONS:
+            return False
+        open_wfn_file(context, file_path)
+        return True
 
     for ext in EXTENSIONS:
         context.register_file_opener(ext, handle_open, priority=0)
-    context.register_drop_handler(handle_open, priority=0)
+    context.register_drop_handler(handle_drop, priority=0)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
-import types
+from unittest import mock
 
 import pytest
 
@@ -19,7 +19,11 @@ class _FakeContext:
         self.file_openers = {}
         self.drop_handlers = []
         self.entered_3d = False
-        self.main_window = types.SimpleNamespace(is_xyz_derived=False)
+        self.warnings = []
+        self.main_window = mock.MagicMock(is_xyz_derived=False)
+        self.main_window.warning_message_box = lambda _t, text: self.warnings.append(
+            text
+        )
         self.xyz_derived_on_entry = None
         self.current_mol = None
         self.camera_reset = False
@@ -42,6 +46,11 @@ class _FakeContext:
 
     def reset_3d_camera(self):
         self.camera_reset = True
+
+    moleditpy_version = "5.2.0"
+
+    def get_current_file(self):
+        return self.current_file
 
     def set_current_file(self, path):
         self.current_file = path
@@ -99,10 +108,12 @@ def test_initialize_and_open_and_drop_handler():
     assert any("water_dimer.wfn" in m for m in ctx.status_messages)
 
 
-def test_invalid_and_missing_files(tmp_path):
+def test_invalid_and_missing_files(tmp_path, monkeypatch):
+    monkeypatch.delenv("MOLEDITPY_HEADLESS", raising=False)
     ctx = _FakeContext()
-    assert wfn_opener.open_wfn_file(ctx, str(tmp_path / "missing.wfn")) is True
+    assert wfn_opener.open_wfn_file(ctx, str(tmp_path / "missing.wfn")) is False
     assert any("not found" in m for m in ctx.status_messages)
+    assert len(ctx.warnings) == 1
 
     bad = tmp_path / "broken.wfn"
     bad.write_text("not a wavefunction file\n", encoding="utf-8")
@@ -260,5 +271,124 @@ def test_failed_open_keeps_the_mark(tmp_path):
     ctx = _FakeContext()
     bad = tmp_path / "bad.wfn"
     bad.write_text("nothing\n", encoding="utf-8")
-    assert wfn_opener.open_wfn_file(ctx, str(bad)) is True
+    assert wfn_opener.open_wfn_file(ctx, str(bad)) is False
     assert ctx.main_window.is_xyz_derived is False
+
+
+def test_opener_declines_and_drop_handler_keeps_a_failed_file(tmp_path):
+    """False: "not opened" from an opener, "try the next handler" from a drop."""
+    ctx = _FakeContext()
+    wfn_opener.initialize(ctx)
+    bad = tmp_path / "bad.wfn"
+    bad.write_text("nothing\n", encoding="utf-8")
+    assert ctx.file_openers[".wfn"][0](str(bad)) is False
+    assert ctx.drop_handlers[0][0](str(bad)) is True
+    ctx.main_window.state_manager.check_unsaved_changes.return_value = False
+    good = os.path.join(SAMPLES, "benzene.wfn")
+    assert ctx.file_openers[".wfn"][0](good) is False
+    assert ctx.drop_handlers[0][0](good) is True
+    assert ctx.current_mol is None
+    ctx.main_window.edit_actions_manager.clear_all.assert_not_called()
+
+
+def test_opens_without_a_main_window():
+    ctx = _FakeContext()
+    ctx.main_window = None
+    path = os.path.join(SAMPLES, "benzene.wfn")
+    assert wfn_opener.open_wfn_file(ctx, path) is True
+    assert ctx.current_file == os.path.abspath(path)
+    assert ctx.current_mol.GetIntProp("_xyz_charge") == 0
+
+
+def _with_exponent(text, exponent):
+    return (
+        text
+        + "TYPE ASSIGNMENTS      1\n"
+        + f"EXPONENTS  {exponent:.7E}\n".replace("E+", "D+")
+        + "MO  1                     OCC NO =   2.00000000 ORB. ENERGY =  -1.0\n"
+        + "  0.10000000E+01\nEND DATA\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "charge", "exponent", "z"),
+    [
+        ("CR", 6, 0.8, 24), ("CR", 6, 71.6, 6), ("OS", 8, 1.2, 76), ("OS", 8, 130.7, 8),
+        ("BI", 5, 1.0, 83), ("BI", 5, 48.8, 5), ("SE", 16, 2.0, 34), ("SE", 16, 533.1, 16),
+        ("Cr", 6, 0.8, 24), ("CR1", 6, 71.6, 6),
+    ],
+)  # fmt: skip
+def test_labels_in_capitals_are_decided_by_the_basis(label, charge, exponent, z):
+    """The exponents of carbon to sulfur are those of STO-3G."""
+    text = _with_exponent(
+        _wfn((label, 0, 0, 0, charge)).replace(
+            "CENTRE ASSIGNMENTS  1", "CENTRE ASSIGNMENTS    1"
+        ),
+        exponent,
+    )
+    ((found, *_),) = wfn_opener.parse_wfn_geometry(text)
+    assert found == z
+
+
+@pytest.mark.parametrize(
+    ("label", "charge", "z"),
+    [
+        ("GHOST-O", 0, 0), ("X-O", 0, 0), ("H-Bq", 0, 0), ("C1'", 6, 6), ("1H", 1, 1),
+        ("H5''", 1, 1), ("O*", 8, 8), ("Cr", 6, 24), ("Os", 8, 76),
+        ("Hg", 1, 1), ("He", 2, 2),
+    ],
+)  # fmt: skip
+def test_unusual_labels(label, charge, z):
+    ((found, *_),) = wfn_opener.parse_wfn_geometry(_wfn((label, 0, 0, 0, charge)))
+    assert found == z
+
+
+def test_centre_stars_bare_charge_and_title():
+    text = _wfn(("O", 0, 0, 0, 8), ("H", 1.8, 0, 0, 1))
+    stars = text.replace("(CENTRE  2)", "(CENTRE***)")
+    bare = text.replace("CHARGE =", "")
+    title = text.replace("Title", "Li2, 6 NUCLEI BENCHMARK")
+    expected = wfn_opener.parse_wfn_geometry(text)
+    for variant in (stars, bare, title):
+        assert wfn_opener.parse_wfn_geometry(variant) == expected
+
+
+def test_wfx_ghost_atom_with_the_number_of_its_element():
+    path = os.path.join(SAMPLES, "gaussian_hi_lanl2dz.wfx")
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    head, _, rest = text.partition("<Nuclear Charges>")
+    body, end, rest = rest.partition("</Nuclear Charges>")
+    charges = [0.0 if float(c) == 1 else float(c) for c in body.split()]
+    ghost = f"{head}<Nuclear Charges>\n{charges[0]}\n{charges[1]}\n{end}{rest}"
+    atoms = wfn_opener.parse_wfx_geometry(ghost)
+    assert sorted(a[0] for a in atoms) == [0, 53]
+    assert wfn_opener.build_rdkit_mol(atoms).GetNumBonds() == 0
+
+
+def test_charge_of_the_molecule(tmp_path):
+    def charge_of(text, name="x.wfn"):
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        ctx = _FakeContext()
+        assert wfn_opener.open_wfn_file(ctx, str(path)) is True
+        mol = ctx.current_mol
+        return mol.GetIntProp("_xyz_charge") if mol.HasProp("_xyz_charge") else None
+
+    with open(os.path.join(SAMPLES, "benzene.wfn"), encoding="utf-8") as fh:
+        benzene = fh.read()
+    assert charge_of(benzene) == 0
+    assert charge_of(benzene.replace("OCC NO =   2.0", "OCC NO =   1.0", 1)) == 1
+    assert charge_of(benzene.replace("OCC NO =   2.0", "OCC NO =   1.5", 1)) is None
+    assert charge_of(benzene.replace("END DATA", "")) is None
+    # Full nuclear charges, but the 1s electrons are missing
+    assert charge_of(benzene.replace("OCC NO =   2.0", "OCC NO =   0.0", 6)) is None
+
+    with open(os.path.join(SAMPLES, "gaussian_hi_lanl2dz.wfx"), encoding="utf-8") as fh:
+        hi = fh.read()
+    assert charge_of(hi, "x.wfx") == 0
+    section = wfn_opener._wfx_section(hi, "Net Charge")
+    assert section is not None
+    cation = hi.replace(f"<Net Charge>\n{section}", "<Net Charge>\n1")
+    cation = cation.replace(f"<Net Charge>\n {section}", "<Net Charge>\n1")
+    assert charge_of(cation, "x.wfx") == 1

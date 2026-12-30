@@ -54,5 +54,14 @@ jobs:
           git -C "../python_molecular_editor" fetch --depth 1 origin "$MOLEDITPY_REF"
           git -C "../python_molecular_editor" checkout --detach FETCH_HEAD
 
+      - name: Install MoleditPy for the tests in its real main window
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update
+            sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+          fi
+          pip install -e ../python_molecular_editor/moleditpy
+
       - name: Run test suite
         run: python -m pytest tests/ -v --cov=wfn_opener --cov-report=term-missing
