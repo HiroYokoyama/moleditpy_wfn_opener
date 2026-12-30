@@ -18,7 +18,7 @@ import os
 import re
 
 PLUGIN_NAME = "WFN/WFX Opener"
-PLUGIN_VERSION = "0.1.3"
+PLUGIN_VERSION = "0.1.4"
 PLUGIN_AUTHOR = "HiroYokoyama"
 PLUGIN_DESCRIPTION = (
     "Open AIM wavefunction files (.wfn, .wfx) via File > Import or drag-and-drop "
